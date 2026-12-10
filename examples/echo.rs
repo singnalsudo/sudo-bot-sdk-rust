@@ -6,9 +6,9 @@ async fn main() -> Result<()> {
     let token = std::env::var("SUDO_BOT_TOKEN").expect("SUDO_BOT_TOKEN");
     let api = std::env::var("SUDO_BOTS_URL").unwrap_or_else(|_| "https://chat.sudo-i.xyz".into());
     let mut bot = Bot::new(token, api)?;
+    let sender = Arc::new(bot.client_handle());
 
-    let bot_send = Arc::new(bot.clone());
-    let starter = Arc::clone(&bot_send);
+    let starter = Arc::clone(&sender);
     bot.on_command("start", move |update| {
         let bot = Arc::clone(&starter);
         async move {
@@ -23,7 +23,7 @@ async fn main() -> Result<()> {
         }
     });
 
-    let echo = Arc::clone(&bot_send);
+    let echo = Arc::clone(&sender);
     bot.on_message(move |update| {
         let bot = Arc::clone(&echo);
         async move {
@@ -40,5 +40,5 @@ async fn main() -> Result<()> {
 
     let me = bot.get_me().await?;
     println!("running as {me}");
-    bot.start_polling(25).await
+    bot.start_polling_opts(25, false).await
 }

@@ -39,7 +39,10 @@ async fn main() -> Result<()> {
 }
 ```
 
-HTTP/2 and TLS keep-alive are enabled by default for low-latency long-poll loops.
+TLS keep-alive is enabled by default for low-latency long-poll loops.
+
+Also available: `verify_webhook_signature`, `stop()`, `start_polling_opts(..., drop_pending)`,
+`send_message_with(..., parse_mode, idempotency_key)`, and `client_handle()` for send-from-handlers.
 
 ## License
 

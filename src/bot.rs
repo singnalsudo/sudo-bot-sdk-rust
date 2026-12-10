@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -60,6 +61,7 @@ pub struct Bot {
     client: Client,
     handlers: Vec<UpdateHandler>,
     commands: HashMap<String, UpdateHandler>,
+    running: Arc<AtomicBool>,
 }
 
 impl Bot {
@@ -76,7 +78,7 @@ impl Bot {
             .pool_idle_timeout(Duration::from_secs(90))
             .tcp_keepalive(Duration::from_secs(30))
             .timeout(Duration::from_secs(60))
-            .user_agent("sudo-bot-sdk-rust/0.1.0")
+            .user_agent("sudo-bot-sdk-rust/0.1.1")
             .build()?;
         Ok(Self {
             token,
@@ -84,7 +86,24 @@ impl Bot {
             client,
             handlers: Vec::new(),
             commands: HashMap::new(),
+            running: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    /// HTTP client clone without handlers — safe for concurrent `send_message` from handlers.
+    pub fn client_handle(&self) -> Bot {
+        Self {
+            token: self.token.clone(),
+            api_base_url: self.api_base_url.clone(),
+            client: self.client.clone(),
+            handlers: Vec::new(),
+            commands: HashMap::new(),
+            running: Arc::clone(&self.running),
+        }
+    }
+
+    pub fn stop(&self) {
+        self.running.store(false, Ordering::SeqCst);
     }
 
     pub fn on_message<F, Fut>(&mut self, handler: F)
@@ -110,14 +129,25 @@ impl Bot {
     }
 
     pub async fn send_message(&self, chat_id: &str, text: &str) -> Result<Value> {
-        let key = Uuid::new_v4().to_string().replace('-', "");
-        self.request(
-            "POST",
-            "/me/sendMessage",
-            Some(json!({ "chatId": chat_id, "text": text })),
-            Some(key),
-        )
-        .await
+        self.send_message_with(chat_id, text, None, None).await
+    }
+
+    pub async fn send_message_with(
+        &self,
+        chat_id: &str,
+        text: &str,
+        parse_mode: Option<&str>,
+        idempotency_key: Option<&str>,
+    ) -> Result<Value> {
+        let key = idempotency_key
+            .map(str::to_string)
+            .unwrap_or_else(|| Uuid::new_v4().to_string().replace('-', ""));
+        let mut body = json!({ "chatId": chat_id, "text": text });
+        if let Some(mode) = parse_mode {
+            body["parseMode"] = json!(mode);
+        }
+        self.request("POST", "/me/sendMessage", Some(body), Some(key))
+            .await
     }
 
     pub async fn get_updates(&self, offset: i64, limit: i64, timeout: i64) -> Result<Vec<Update>> {
@@ -194,9 +224,20 @@ impl Bot {
     }
 
     pub async fn start_polling(&self, timeout: i64) -> Result<()> {
+        self.start_polling_opts(timeout, false).await
+    }
+
+    pub async fn start_polling_opts(&self, timeout: i64, drop_pending: bool) -> Result<()> {
+        self.running.store(true, Ordering::SeqCst);
         let mut offset = 0_i64;
+        if drop_pending {
+            let pending = self.get_updates(0, 100, 0).await?;
+            if let Some(last) = pending.last() {
+                offset = last.update_id + 1;
+            }
+        }
         let mut backoff = 0.5_f64;
-        loop {
+        while self.running.load(Ordering::SeqCst) {
             match self.get_updates(offset, 100, timeout).await {
                 Ok(updates) => {
                     backoff = 0.5;
@@ -213,6 +254,7 @@ impl Bot {
                 }
             }
         }
+        Ok(())
     }
 
     async fn request(

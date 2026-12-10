@@ -1,6 +1,6 @@
 [package]
 name = "sudo-bot-sdk"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Official Rust SDK for the Sudo Messenger Bot API"
 license = "MIT"
