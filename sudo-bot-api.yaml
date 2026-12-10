@@ -1,0 +1,344 @@
+openapi: 3.0.3
+info:
+  title: Sudo Bot API
+  version: 0.1.0
+  description: >
+    HTTPS API for Sudo Messenger bots. Authenticate with a bot token (sbot_).
+    Encrypted chat delivery is handled by the Sudo bot agent; this surface is
+    plaintext updates and outbound text sends for developers.
+servers:
+  - url: https://chat.example/v1/sudo/bots
+    description: Replace with your Sudo chat host
+security:
+  - BotToken: []
+paths:
+  /me:
+    get:
+      operationId: getMe
+      summary: Bot profile for the bearer token
+      responses:
+        "200":
+          description: Bot record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotView"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /me/sendMessage:
+    post:
+      operationId: sendMessage
+      summary: Enqueue a text message to a chat
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{8,80}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendMessageResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /me/getUpdates:
+    get:
+      operationId: getUpdates
+      summary: Long-poll or short-poll inbound updates
+      parameters:
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 100
+        - name: timeout
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 50
+            default: 0
+      responses:
+        "200":
+          description: Updates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GetUpdatesResponse"
+        "409":
+          $ref: "#/components/responses/Error"
+  /me/setWebhook:
+    post:
+      operationId: setWebhook
+      summary: Register an HTTPS webhook for updates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetWebhookRequest"
+      responses:
+        "200":
+          description: Webhook saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetWebhookResponse"
+  /me/deleteWebhook:
+    post:
+      operationId: deleteWebhook
+      summary: Clear webhook
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Cleared
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+  /me/getWebhookInfo:
+    get:
+      operationId: getWebhookInfo
+      summary: Current webhook status
+      responses:
+        "200":
+          description: Info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookInfo"
+  /me/setMyCommands:
+    post:
+      operationId: setMyCommands
+      summary: Replace the bot command menu
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetCommandsRequest"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  commands:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BotCommand"
+  /me/getMyCommands:
+    get:
+      operationId: getMyCommands
+      summary: Read the bot command menu
+      responses:
+        "200":
+          description: Commands
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  commands:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BotCommand"
+components:
+  securitySchemes:
+    BotToken:
+      type: http
+      scheme: bearer
+      bearerFormat: sbot_
+  responses:
+    Error:
+      description: Error envelope
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: string
+  schemas:
+    BotView:
+      type: object
+      additionalProperties: true
+      properties:
+        botId:
+          type: string
+          format: uuid
+        handle:
+          type: string
+        displayName:
+          type: string
+        messagingReady:
+          type: boolean
+        deliveryReady:
+          type: boolean
+    SendMessageRequest:
+      type: object
+      required: [chatId, text]
+      properties:
+        chatId:
+          type: string
+          format: uuid
+        text:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        parseMode:
+          type: string
+          nullable: true
+    SendMessageResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        messageId:
+          type: string
+        chatId:
+          type: string
+        date:
+          type: integer
+          format: int64
+        text:
+          type: string
+        idempotentReplay:
+          type: boolean
+    GetUpdatesResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        result:
+          type: array
+          items:
+            $ref: "#/components/schemas/Update"
+    Update:
+      type: object
+      properties:
+        updateId:
+          type: integer
+          format: int64
+        message:
+          $ref: "#/components/schemas/Message"
+    Message:
+      type: object
+      properties:
+        messageId:
+          type: string
+        date:
+          type: integer
+          format: int64
+        chat:
+          type: object
+          properties:
+            id:
+              type: string
+            type:
+              type: string
+        from:
+          type: object
+          properties:
+            id:
+              type: string
+            isBot:
+              type: boolean
+        text:
+          type: string
+    SetWebhookRequest:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+        secretToken:
+          type: string
+    SetWebhookResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        url:
+          type: string
+        pendingUpdateCount:
+          type: integer
+    WebhookInfo:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        url:
+          type: string
+        hasCustomCertificate:
+          type: boolean
+        pendingUpdateCount:
+          type: integer
+        lastErrorMessage:
+          type: string
+          nullable: true
+        lastErrorDate:
+          type: integer
+          format: int64
+          nullable: true
+    BotCommand:
+      type: object
+      required: [name, description]
+      properties:
+        name:
+          type: string
+          pattern: "^[a-z0-9_]{1,32}$"
+        description:
+          type: string
+          maxLength: 256
+    SetCommandsRequest:
+      type: object
+      required: [commands]
+      properties:
+        commands:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/BotCommand"
